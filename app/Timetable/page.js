@@ -2,16 +2,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Document, Page, pdfjs } from "react-pdf";
 
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
-
-// PDF.js worker
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url
-).toString();
 
 export default function PdfViewer() {
   const [numPages, setNumPages] = useState(0);
@@ -20,15 +13,49 @@ export default function PdfViewer() {
   const [containerWidth, setContainerWidth] = useState(0);
   const [error, setError] = useState("");
 
+  const [PdfDocument, setPdfDocument] = useState(null);
+  const [PdfPage, setPdfPage] = useState(null);
+
   const containerRef = useRef(null);
 
   // PDF location
   const pdfUrl = "/resources/timetable.pdf";
 
-  // API download location
+  // Download API
   const downloadUrl = "/api/timetable/download";
 
-  // Responsive container
+  // Load PDF.js only in the browser
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadPdfLibrary() {
+      try {
+        const { Document, Page, pdfjs } = await import("react-pdf");
+
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/build/pdf.worker.min.mjs",
+          import.meta.url
+        ).toString();
+
+        if (mounted) {
+          setPdfDocument(() => Document);
+          setPdfPage(() => Page);
+        }
+      } catch (err) {
+        if (mounted) {
+          setError("Failed to initialize PDF viewer: " + err.message);
+        }
+      }
+    }
+
+    loadPdfLibrary();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Responsive container width
   useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
@@ -42,12 +69,14 @@ export default function PdfViewer() {
     return () => observer.disconnect();
   }, []);
 
+  // PDF loaded successfully
   function onDocumentLoadSuccess({ numPages }) {
     setNumPages(numPages);
     setPageNumber(1);
     setError("");
   }
 
+  // Responsive PDF width
   const pageWidth = Math.min(
     Math.max(containerWidth - 16, 280) * scale,
     1100
@@ -69,7 +98,7 @@ export default function PdfViewer() {
           </p>
         </div>
 
-        {/* Download using API */}
+        {/* Download PDF */}
         <a
           href={downloadUrl}
           className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
@@ -95,12 +124,13 @@ export default function PdfViewer() {
       {/* PDF Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-gray-50 px-3 py-3">
 
+        {/* Page Navigation */}
         <div className="flex items-center gap-2">
 
           <button
             disabled={pageNumber <= 1}
             onClick={() => setPageNumber((p) => p - 1)}
-            className="rounded-md border bg-green-600 px-3 py-2 text-sm disabled:opacity-80"
+            className="rounded-md border bg-green-600 px-3 py-2 text-sm text-white disabled:opacity-40"
           >
             Previous
           </button>
@@ -110,16 +140,16 @@ export default function PdfViewer() {
           </span>
 
           <button
-            disabled={pageNumber >= numPages}
+            disabled={!numPages || pageNumber >= numPages}
             onClick={() => setPageNumber((p) => p + 1)}
-            className="rounded-md border bg-green-700 px-3 py-2 text-sm disabled:opacity-40"
+            className="rounded-md border bg-green-700 px-3 py-2 text-sm text-white disabled:opacity-40"
           >
             Next
           </button>
 
         </div>
 
-        {/* Zoom */}
+        {/* Zoom Controls */}
         <div className="flex items-center gap-2">
 
           <button
@@ -170,9 +200,9 @@ export default function PdfViewer() {
             </a>
           </div>
 
-        ) : (
+        ) : PdfDocument && PdfPage ? (
 
-          <Document
+          <PdfDocument
             file={pdfUrl}
             onLoadSuccess={onDocumentLoadSuccess}
             onLoadError={(err) => setError(err.message)}
@@ -181,10 +211,15 @@ export default function PdfViewer() {
                 Loading timetable...
               </p>
             }
+            error={
+              <p className="p-10 text-red-500">
+                Unable to load PDF.
+              </p>
+            }
           >
 
             {containerWidth > 0 && (
-              <Page
+              <PdfPage
                 pageNumber={pageNumber}
                 width={pageWidth}
                 renderTextLayer={true}
@@ -193,7 +228,14 @@ export default function PdfViewer() {
               />
             )}
 
-          </Document>
+          </PdfDocument>
+
+        ) : (
+
+          <p className="p-10 text-gray-500">
+            Initializing PDF viewer...
+          </p>
+
         )}
 
       </div>
